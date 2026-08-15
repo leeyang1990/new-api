@@ -17,7 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { useQuery } from '@tanstack/react-query'
-import { Code2, Eye, RotateCcw, Save } from 'lucide-react'
+import { Code2, Eye, RefreshCcw, RotateCcw, Save } from 'lucide-react'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
@@ -37,11 +37,18 @@ import {
 import { Switch } from '@/components/ui/switch'
 import { getEnabledModels } from '@/features/channels/api'
 
+import { fetchUpstreamRatios } from '../api'
 import {
   SettingsForm,
   SettingsSwitchContent,
   SettingsSwitchItem,
 } from '../components/settings-form-layout'
+import {
+  OPENROUTER_PRESET_BASE_URL,
+  OPENROUTER_PRESET_ENDPOINT,
+  OPENROUTER_PRESET_ID,
+  OPENROUTER_PRESET_NAME,
+} from './constants'
 import {
   ModelRatioVisualEditor,
   type ModelRatioVisualEditorHandle,
@@ -176,6 +183,7 @@ export const ModelRatioForm = memo(function ModelRatioForm({
   const { t } = useTranslation()
   const isUnsetVariant = variant === 'unset'
   const [editMode, setEditMode] = useState<'visual' | 'json'>('visual')
+  const [isSyncingOpenRouter, setIsSyncingOpenRouter] = useState(false)
   const visualEditorRef = useRef<ModelRatioVisualEditorHandle>(null)
 
   const enabledModelsQuery = useQuery({
@@ -219,8 +227,130 @@ export const ModelRatioForm = memo(function ModelRatioForm({
     await form.handleSubmit(onSave)()
   }, [editMode, form, onSave])
 
+  const handleSyncUnsetPrices = useCallback(async () => {
+    const enabledModels = enabledModelsQuery.data?.data ?? []
+    const values = form.getValues()
+
+    const parseRecord = (value: string): Record<string, unknown> => {
+      try {
+        return JSON.parse(value || '{}') as Record<string, unknown>
+      } catch {
+        return {}
+      }
+    }
+
+    const modelPrice = parseRecord(values.ModelPrice)
+    const modelRatio = parseRecord(values.ModelRatio)
+    const billingMode = parseRecord(values.BillingMode)
+    const unsetModels = enabledModels.filter(
+      (model) =>
+        modelPrice[model] === undefined &&
+        modelRatio[model] === undefined &&
+        billingMode[model] !== 'tiered_expr'
+    )
+
+    if (unsetModels.length === 0) {
+      toast.success(t('No models with unset prices'))
+      return
+    }
+
+    setIsSyncingOpenRouter(true)
+    try {
+      const response = await fetchUpstreamRatios({
+        upstreams: [
+          {
+            id: OPENROUTER_PRESET_ID,
+            name: OPENROUTER_PRESET_NAME,
+            base_url: OPENROUTER_PRESET_BASE_URL,
+            endpoint: OPENROUTER_PRESET_ENDPOINT,
+          },
+        ],
+        timeout: 10,
+      })
+
+      if (!response.success) {
+        toast.error(response.message || t('Failed to fetch upstream prices'))
+        return
+      }
+
+      const nextModelRatio = { ...modelRatio }
+      const nextCompletionRatio = parseRecord(values.CompletionRatio)
+      const nextCacheRatio = parseRecord(values.CacheRatio)
+      let updatedCount = 0
+
+      const getUpstreamValue = (
+        model: string,
+        field: 'model_ratio' | 'completion_ratio' | 'cache_ratio'
+      ) =>
+        Object.values(
+          response.data.differences[model]?.[field]?.upstreams ?? {}
+        ).find((value) => value !== null && value !== 'same')
+
+      for (const model of unsetModels) {
+        const inputRatio = getUpstreamValue(model, 'model_ratio')
+        if (inputRatio === undefined) continue
+
+        nextModelRatio[model] = Number(inputRatio)
+
+        const completionRatio = getUpstreamValue(model, 'completion_ratio')
+        if (completionRatio !== undefined) {
+          nextCompletionRatio[model] = Number(completionRatio)
+        }
+
+        const cacheRatio = getUpstreamValue(model, 'cache_ratio')
+        if (cacheRatio !== undefined) {
+          nextCacheRatio[model] = Number(cacheRatio)
+        }
+        updatedCount += 1
+      }
+
+      if (updatedCount === 0) {
+        toast.warning(
+          t('No matching unset-price models were found on OpenRouter')
+        )
+        return
+      }
+
+      const updatedValues = {
+        ...values,
+        ModelRatio: JSON.stringify(nextModelRatio, null, 2),
+        CompletionRatio: JSON.stringify(nextCompletionRatio, null, 2),
+        CacheRatio: JSON.stringify(nextCacheRatio, null, 2),
+      }
+      form.reset(updatedValues)
+      await onSave(updatedValues)
+      toast.success(
+        t('Set prices for {{count}} models via OpenRouter', {
+          count: updatedCount,
+        })
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t('Failed to fetch upstream prices')
+      )
+    } finally {
+      setIsSyncingOpenRouter(false)
+    }
+  }, [enabledModelsQuery.data?.data, form, onSave, t])
+
   return (
     <div className='space-y-6'>
+      {isUnsetVariant && (
+        <div className='flex justify-end'>
+          <Button
+            type='button'
+            onClick={handleSyncUnsetPrices}
+            disabled={
+              enabledModelsQuery.isLoading || isSyncingOpenRouter || isSaving
+            }
+          >
+            <RefreshCcw data-icon='inline-start' />
+            {t('Set unset prices via OpenRouter')}
+          </Button>
+        </div>
+      )}
       {!isUnsetVariant && (
         <div className='flex flex-wrap justify-end gap-2'>
           <Button

@@ -72,6 +72,7 @@ services:
 volumes:
   dev_data:
   dev_pg_data:
+    name: new-api_pg_data
 
 networks:
   dev-network:
