@@ -20,7 +20,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import i18next from 'i18next'
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  vi,
+} from 'vitest'
 
 import { fetchUpstreamRatios } from '../../api'
 import { ModelPriceMatchDialog } from '../model-price-match-dialog'
@@ -46,6 +54,10 @@ describe('model price match dialog', () => {
 
   afterAll(() => {
     Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations')
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
   })
 
   test('lets the user choose one candidate before applying its price', async () => {
@@ -111,6 +123,50 @@ describe('model price match dialog', () => {
         ratio: 0.483,
       })
     )
+    queryClient.clear()
+  })
+
+  test('stays open when applying the selected price does not save', async () => {
+    vi.mocked(fetchUpstreamRatios).mockResolvedValue({
+      success: true,
+      message: '',
+      data: {
+        test_results: [],
+        differences: {
+          'z-ai/glm-5.3': {
+            model_ratio: {
+              current: null,
+              upstreams: { openrouter: 0.7 },
+              confidence: { openrouter: true },
+            },
+          },
+        },
+      },
+    })
+    const onOpenChange = vi.fn()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const user = userEvent.setup()
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ModelPriceMatchDialog
+          modelName='glm-5.3'
+          open
+          onOpenChange={onOpenChange}
+          onApply={async () => false}
+        />
+      </QueryClientProvider>
+    )
+
+    await screen.findByRole('radio', { name: /z-ai\/glm-5\.3/ })
+    await user.click(
+      screen.getByRole('button', { name: 'Apply selected price' })
+    )
+
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeVisible()
     queryClient.clear()
   })
 })

@@ -93,7 +93,7 @@ type ModelRatioVisualEditorProps = {
   candidateModelsLoading?: boolean
   filterMode?: 'all' | 'unset'
   onChange: (field: string, value: string) => void
-  onSave: () => void | Promise<void>
+  onSave: () => boolean | void | Promise<boolean | void>
   isSaving: boolean
 }
 
@@ -587,7 +587,7 @@ const ModelRatioVisualEditorComponent = forwardRef<
 
   const handleApplyPriceMatch = useCallback(
     async (match: ModelPriceMatch) => {
-      if (!priceMatchModel) return
+      if (!priceMatchModel) return false
 
       persistPricingData(
         {
@@ -599,13 +599,15 @@ const ModelRatioVisualEditorComponent = forwardRef<
         },
         [priceMatchModel.name]
       )
-      await onSave()
+      const saved = await onSave()
+      if (saved === false) return false
       toast.success(
         t('Applied {{source}} pricing to {{model}}', {
           source: match.sourceModel,
           model: priceMatchModel.name,
         })
       )
+      return true
     },
     [onSave, persistPricingData, priceMatchModel, t]
   )
@@ -813,7 +815,9 @@ const ModelRatioVisualEditorComponent = forwardRef<
             <ModelPricingEditorPanel
               ref={editorPanelRef}
               editData={editData}
-              onSave={onSave}
+              onSave={async () => {
+                await onSave()
+              }}
               isSaving={isSaving}
               className='h-full min-h-0'
             />
@@ -853,7 +857,9 @@ const ModelRatioVisualEditorComponent = forwardRef<
           open={sheetOpen}
           onOpenChange={setSheetOpen}
           editData={editData}
-          onSave={onSave}
+          onSave={async () => {
+            await onSave()
+          }}
           isSaving={isSaving}
         />
       )}

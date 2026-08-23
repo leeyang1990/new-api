@@ -41,7 +41,10 @@ type StaticRowActionsProps = {
 
 export function StaticRowActions(props: StaticRowActionsProps) {
   return (
-    <div className='flex justify-end gap-1'>
+    <div
+      className='flex justify-end gap-1'
+      onClick={(event) => event.stopPropagation()}
+    >
       <Button
         variant='ghost'
         size='icon-sm'

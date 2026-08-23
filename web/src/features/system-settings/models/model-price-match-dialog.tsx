@@ -62,7 +62,7 @@ type ModelPriceMatchDialogProps = {
   modelName: string | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  onApply: (match: ModelPriceMatch) => void | Promise<void>
+  onApply: (match: ModelPriceMatch) => boolean | void | Promise<boolean | void>
 }
 
 const matchLabelKeys: Record<PriceMatchKind, string> = {
@@ -121,7 +121,8 @@ export function ModelPriceMatchDialog(props: ModelPriceMatchDialogProps) {
     if (!selectedMatch) return
     setIsApplying(true)
     try {
-      await props.onApply(selectedMatch)
+      const applied = await props.onApply(selectedMatch)
+      if (applied === false) return
       props.onOpenChange(false)
     } finally {
       setIsApplying(false)
